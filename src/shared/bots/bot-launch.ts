@@ -4,6 +4,7 @@ import { readAgentSessionExecutionOptions } from '../agent-session/options/proto
 import { OptionKey } from '../rpc-contract/agent-launch/agent-launch-settings-params'
 import { parseStructuredLaunchSeedOptions } from '../native-chat/input/session-options/native-chat-session-option-defaults'
 import { AGENT_CHAT_PERMISSION_MODE_OPTION_ID } from '../agent-launch/permissions/agent-chat-permission-mode'
+import { encodeStructuredAgentSessionOptionValue } from '../agent-session/options/selection/structured-agent-session-option-codec'
 
 const ChoiceValue = lazyZodSchema(() =>
   z
@@ -63,4 +64,47 @@ export function botLaunchFromChoices(choices: {
     return undefined
   }
   return { ...(model ? { model } : {}), ...(Object.keys(options).length ? { options } : {}) }
+}
+
+type BotLaunchPick = {
+  modelId: string
+  optionId: string
+  value: string | boolean
+  adoptModelAsLaunchDefault?: boolean
+}
+
+/** A model or option picked for the bot's launch: choosing another model starts that model's options
+ *  afresh, and a guessed CLI default (`adoptModelAsLaunchDefault: false`) never becomes the bot's model. */
+export function botLaunchWithPicks(
+  launch: BotLaunch | undefined,
+  picks: readonly BotLaunchPick[]
+): BotLaunch | undefined {
+  let model = launch?.model
+  let options: Record<string, string> = { ...launch?.options }
+  const adopt = (modelId: string): void => {
+    if (model !== undefined && model !== modelId) {
+      options = {}
+    }
+    model = modelId
+  }
+  for (const pick of picks) {
+    if (pick.optionId === 'model') {
+      if (pick.adoptModelAsLaunchDefault !== false && typeof pick.value === 'string') {
+        adopt(pick.value)
+      }
+      continue
+    }
+    if (pick.adoptModelAsLaunchDefault !== false) {
+      adopt(pick.modelId)
+    } else if (model !== pick.modelId) {
+      // An option for a model the bot does not run is not the bot's to keep.
+      continue
+    }
+    const encoded = encodeStructuredAgentSessionOptionValue(pick.optionId, pick.value)
+    if (encoded !== null) {
+      options[pick.optionId] = encoded
+    }
+  }
+  const next = botLaunchFromChoices({ ...(model ? { model } : {}), options })
+  return next && BotLaunchSchema.safeParse(next).success ? next : launch
 }
