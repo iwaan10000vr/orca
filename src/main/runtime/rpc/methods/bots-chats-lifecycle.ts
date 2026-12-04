@@ -1,9 +1,8 @@
-// `bots.chats.close` and `bots.chats.delete`: stop or remove one of a bot's chats, never its Home Chat.
+// `bots.chats.close`: stop one of a bot's chats, never its Home Chat.
 import type { Bot } from '../../../../shared/bot-types'
 import { isOrcaSessionId } from '../../../../shared/agent-session/identity/orca-session-address'
-import { BotChatClose, BotChatDelete } from '../../../../shared/rpc-contract/bots-params'
+import { BotChatClose } from '../../../../shared/rpc-contract/bots-params'
 import { closeBotSession } from '../../../bots/bot-chat-session'
-import { deleteOrcaChat } from '../../../native-chat/chat-deletion/orca-chat-delete'
 import { createCanonicalOrcaSessionResolver } from '../../orchestration/addressing/session-lineage/canonical-orca-session-id'
 import { readAgentSessionRecordStore } from '../../orchestration/addressing/session-lineage/structured-session-lineage'
 import { defineMethod, InvalidArgumentError } from '../core'
@@ -23,15 +22,15 @@ function noOpenChat(bot: Bot, chatId: string): InvalidArgumentError {
   )
 }
 
-function homeChatRefusal(bot: Bot, action: 'close' | 'delete'): InvalidArgumentError {
+function homeChatRefusal(bot: Bot): InvalidArgumentError {
   return new InvalidArgumentError(
-    `${bot.name}'s Home Chat cannot be ${action}d. \`orca bot new-chat\` starts a new one; this one stays in history.`
+    `${bot.name}'s Home Chat cannot be closed. \`orca bot new-chat\` starts a new one; this one stays in history.`
   )
 }
 
-function selfRefusal(action: 'close' | 'delete'): InvalidArgumentError {
+function selfRefusal(): InvalidArgumentError {
   return new InvalidArgumentError(
-    `A chat cannot ${action} itself. Run this from another chat or from a terminal.`
+    'A chat cannot close itself. Run this from another chat or from a terminal.'
   )
 }
 
@@ -50,10 +49,10 @@ const BOT_CHATS_CLOSE_METHOD = defineMethod({
     }
     const rows = await readBotChats(runtime, bot, asking ?? null, true)
     if (rows.some((row) => row.id === chatId && row.home && !row.closed)) {
-      throw homeChatRefusal(bot, 'close')
+      throw homeChatRefusal(bot)
     }
     if (isAskingChat(asking, chatId)) {
-      throw selfRefusal('close')
+      throw selfRefusal()
     }
     const closed = await closeBotSession(runtime, chat.sessionId)
     if (!closed.stopped) {
@@ -81,47 +80,4 @@ const BOT_CHATS_CLOSE_METHOD = defineMethod({
   }
 })
 
-/** Deletes one of a bot's chats for good, closed ones included; workers and Home Chat still refuse. */
-const BOT_CHATS_DELETE_METHOD = defineMethod({
-  name: 'bots.chats.delete',
-  permission: 'workspace',
-  params: BotChatDelete,
-  handler: async (params, context) => {
-    const { runtime } = context
-    const { bot, asking } = chatsTarget(runtime, params, context)
-    const chatId = botChatId(params.chatId)
-    const row = (await readBotChats(runtime, bot, null, true)).find((entry) => entry.id === chatId)
-    if (!row) {
-      throw new InvalidArgumentError(
-        `${bot.name} has no chat ${chatId}. \`orca bot chats --all --bot ${bot.name}\` lists them.`
-      )
-    }
-    if (row.home && !row.closed) {
-      throw homeChatRefusal(bot, 'delete')
-    }
-    if (isAskingChat(asking, row.id)) {
-      throw selfRefusal('delete')
-    }
-    const deleted = await deleteOrcaChat(runtime, row.id)
-    if (deleted.outcome === 'deleted') {
-      return { bot: bot.name, chatId, deleted: true as const }
-    }
-    if (deleted.reason === 'home') {
-      throw homeChatRefusal(bot, 'delete')
-    }
-    if (deleted.reason === 'workers') {
-      throw new InvalidArgumentError(
-        `An orchestration still waits on ${bot.name}'s chat ${chatId}; close it instead.`
-      )
-    }
-    if (deleted.reason === 'group') {
-      throw new InvalidArgumentError("A group room's chat cannot be deleted.")
-    }
-    if (deleted.reason === 'not-found') {
-      throw new InvalidArgumentError(`${bot.name} has no chat ${chatId}.`)
-    }
-    throw new InvalidArgumentError(`This host could not delete ${bot.name}'s chat ${chatId}.`)
-  }
-})
-
-export const BOT_CHAT_LIFECYCLE_METHODS = [BOT_CHATS_CLOSE_METHOD, BOT_CHATS_DELETE_METHOD]
+export const BOT_CHAT_LIFECYCLE_METHODS = [BOT_CHATS_CLOSE_METHOD]

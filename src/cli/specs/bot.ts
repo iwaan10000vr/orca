@@ -86,16 +86,6 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
     ]
   },
   {
-    path: ['bot', 'chats', 'delete'],
-    summary: "Delete one of a bot's chats, closed ones included, for good",
-    usage: 'orca bot chats delete <chat-id> [--bot <name>] [--json]',
-    allowedFlags: [...GLOBAL_FLAGS, 'bot', 'chat'],
-    positionalArgs: ['chat'],
-    notes: [
-      "The Home Chat, a chat an orchestration still waits on, and a group room's chat cannot be deleted, and a chat cannot delete itself."
-    ]
-  },
-  {
     path: ['bot', 'model'],
     summary: "Show or set the model and options a bot's new conversations start on",
     usage: 'orca bot model [--bot <name>] [--model <id>] [--effort <level>] [--inherit] [--json]',

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeTestBot } from '../../shared/bots/bot.test-fixture'
 import type { Bot } from '../../shared/bot-types'
-import type { HandlerContext } from '../dispatch/dispatch'
+import { HANDLER_COMMAND_KEYS, type HandlerContext } from '../dispatch/dispatch'
 import { RuntimeClientError } from '../runtime/connection/types'
 import { BOT_HANDLERS } from './bot'
 
@@ -133,7 +133,7 @@ describe('orca bot model', () => {
   })
 })
 
-describe('orca bot chats close and delete', () => {
+describe('orca bot chats close', () => {
   it('closes the chat by its printed id', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const context = makeContext(
@@ -155,35 +155,21 @@ describe('orca bot chats close and delete', () => {
     })
   })
 
-  it('deletes the chat by its printed id', async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => undefined)
-    const context = makeContext(
-      [
-        ['chat', 'chat:xxx'],
-        ['bot', 'ranger']
-      ],
-      (method) =>
-        method === 'bots.list'
-          ? reply({ bots: [RANGER], threadReplies: true })
-          : reply({ bot: 'ranger', chatId: 'chat:xxx', deleted: true })
-    )
-
-    await BOT_HANDLERS['bot chats delete']!(context)
-
-    expect(context.client.call).toHaveBeenCalledWith('bots.chats.delete', {
-      bot: 'ranger',
-      chatId: 'chat:xxx'
-    })
-  })
-
-  it.each(['bot chats close', 'bot chats delete'])('%s needs a chat id', async (key) => {
+  it('needs a chat id', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const context = makeContext([['bot', 'ranger']], botReply())
 
-    await expect(BOT_HANDLERS[key]!(context)).rejects.toBeInstanceOf(RuntimeClientError)
-    await expect(BOT_HANDLERS[key]!(context)).rejects.toMatchObject({
+    await expect(BOT_HANDLERS['bot chats close']!(context)).rejects.toBeInstanceOf(
+      RuntimeClientError
+    )
+    await expect(BOT_HANDLERS['bot chats close']!(context)).rejects.toMatchObject({
       code: 'invalid_argument'
     })
+  })
+
+  it('does not register a delete command', () => {
+    expect(BOT_HANDLERS['bot chats delete']).toBeUndefined()
+    expect(HANDLER_COMMAND_KEYS.has('bot chats delete')).toBe(false)
   })
 
   it('still lists a bot chats', async () => {

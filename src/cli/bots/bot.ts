@@ -264,23 +264,6 @@ export const BOT_HANDLERS: Record<string, CommandHandler> = {
         : `Closed ${title} in ${value.bot}. Its history stays.`
     })
   },
-  'bot chats delete': async ({ flags, client, json }) => {
-    const chatId = getOptionalStringFlag(flags, 'chat')
-    if (!chatId) {
-      throw new RuntimeClientError('invalid_argument', 'Missing <chat-id>')
-    }
-    const bot = getOptionalStringFlag(flags, 'bot')
-    const result = await callBots<{ bot: string; chatId: string; deleted: true }>(
-      client,
-      'bots.chats.delete',
-      {
-        ...callerChat(),
-        ...(bot ? { bot } : {}),
-        chatId
-      }
-    )
-    printResult(result, json, (value) => `Deleted ${value.chatId} from ${value.bot}.`)
-  },
   'bot list': async ({ client, json }) => {
     const result = await client.call<{
       bots: BotRosterEntry[]
