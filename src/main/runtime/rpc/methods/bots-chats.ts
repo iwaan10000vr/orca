@@ -138,7 +138,7 @@ const BOT_CHATS_OPEN_METHOD = defineMethod({
   }
 })
 
-/** `bots.chats` and its open/seen methods; closing and deleting live in bots-chats-lifecycle. */
+/** `bots.chats` and its open/seen methods; closing lives in bots-chats-lifecycle. */
 export const BOT_CHATS_METHODS = [
   BOT_CHATS_METHOD,
   BOT_CHATS_UNSEEN_METHOD,
