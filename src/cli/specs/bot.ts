@@ -76,6 +76,36 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
     examples: ['orca bot chats open chat:orca_session_id:2f9e... --bot ranger --focus']
   },
   {
+    path: ['bot', 'chats', 'close'],
+    summary: "Close one of a bot's chats by id; its history stays",
+    usage: 'orca bot chats close <chat-id> [--bot <name>] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'bot', 'chat'],
+    positionalArgs: ['chat'],
+    notes: [
+      'The Home Chat cannot be closed (`orca bot new-chat` starts a new one), and a chat cannot close itself. A chat still starting closes once its start ends.'
+    ]
+  },
+  {
+    path: ['bot', 'chats', 'delete'],
+    summary: "Delete one of a bot's chats, closed ones included, for good",
+    usage: 'orca bot chats delete <chat-id> [--bot <name>] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'bot', 'chat'],
+    positionalArgs: ['chat'],
+    notes: [
+      "The Home Chat, a chat an orchestration still waits on, and a group room's chat cannot be deleted, and a chat cannot delete itself."
+    ]
+  },
+  {
+    path: ['bot', 'model'],
+    summary: "Show or set the model and options a bot's new conversations start on",
+    usage: 'orca bot model [--bot <name>] [--model <id>] [--effort <level>] [--inherit] [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'bot', 'model', 'effort', 'inherit'],
+    booleanFlags: ['inherit'],
+    notes: [
+      '--model changes the model and drops the options set for the old one; --effort keeps the model; --inherit goes back to Settings > Agents. New conversations only: the Home Chat keeps the model it already runs.'
+    ]
+  },
+  {
     path: ['bot', 'new-chat'],
     hidden: true,
     summary:

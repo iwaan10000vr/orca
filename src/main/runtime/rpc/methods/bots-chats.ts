@@ -29,7 +29,7 @@ import {
 } from '../../orchestration/mailbox/routing/structured-session-mail-address'
 import { refuseUndeliverableSessionRecipientWith } from './orchestration/messaging/session-recipient'
 import { namedOrCallerBot } from './bots-caller-bot'
-import { defineMethod, InvalidArgumentError } from '../core'
+import { defineMethod, InvalidArgumentError, type RpcContext } from '../core'
 import type { OrcaRuntimeService } from '../../orca-runtime'
 import {
   isBotBackgroundRun,
@@ -85,6 +85,29 @@ function botNamed(runtime: OrcaRuntimeService, selector: string): Bot {
   return bot
 }
 
+/** The bot a chats call names by id or name, else the caller's own; a look-around run only reads,
+ *  so it never changes the owner's chats. */
+export function chatsTarget(
+  runtime: OrcaRuntimeService,
+  params: { bot?: string; botId?: string; callerSessionId?: string },
+  ctx: RpcContext
+): { bot: Bot; asking: string | undefined } {
+  const { bot, caller } = params.bot
+    ? { bot: botNamed(runtime, params.bot), caller: undefined }
+    : namedOrCallerBot(params, ctx)
+  const asking = caller ?? (ctx.pairedDeviceId === undefined ? params.callerSessionId : undefined)
+  if (asking && runtime.lookAround?.botOfLook(asking)) {
+    throw new InvalidArgumentError(LOOK_AROUND_REFUSAL)
+  }
+  return { bot, asking }
+}
+
+/** The chat an id from `orca bot chats` names, with or without its `chat:` prefix. */
+export function botChatId(raw: string): string {
+  const trimmed = raw.trim()
+  return trimmed.startsWith(BOT_CHAT_ID_PREFIX) ? trimmed.slice(BOT_CHAT_ID_PREFIX.length) : trimmed
+}
+
 /** Gives a chat that lost its tab (a restart can drop one) its tab back, so its owner can open it. */
 const BOT_CHATS_OPEN_METHOD = defineMethod({
   name: 'bots.chats.open',
@@ -92,17 +115,8 @@ const BOT_CHATS_OPEN_METHOD = defineMethod({
   params: BotChatOpen,
   handler: async (params, context) => {
     const { runtime } = context
-    const { bot, caller } = params.bot
-      ? { bot: botNamed(runtime, params.bot), caller: undefined }
-      : namedOrCallerBot(params, context)
-    // A look-around run only reads; opening a tab changes the owner's workspace.
-    const asking =
-      caller ?? (context.pairedDeviceId === undefined ? params.callerSessionId : undefined)
-    if (asking && runtime.lookAround?.botOfLook(asking)) {
-      throw new InvalidArgumentError(LOOK_AROUND_REFUSAL)
-    }
-    const raw = params.chatId.trim()
-    const chatId = raw.startsWith(BOT_CHAT_ID_PREFIX) ? raw.slice(BOT_CHAT_ID_PREFIX.length) : raw
+    const { bot } = chatsTarget(runtime, params, context)
+    const chatId = botChatId(params.chatId)
     const chat = await botChatTakingMail(runtime, bot, chatId)
     if (!chat) {
       throw new InvalidArgumentError(
@@ -124,6 +138,7 @@ const BOT_CHATS_OPEN_METHOD = defineMethod({
   }
 })
 
+/** `bots.chats` and its open/seen methods; closing and deleting live in bots-chats-lifecycle. */
 export const BOT_CHATS_METHODS = [
   BOT_CHATS_METHOD,
   BOT_CHATS_UNSEEN_METHOD,

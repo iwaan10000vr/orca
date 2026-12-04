@@ -82,6 +82,61 @@ export async function findBot(
   }
 }
 
+/** `--bot` names the bot; without it, the bot whose chat asked, so `orca bot model` works there. */
+async function modelBot(
+  client: HandlerContext['client'],
+  selector: string | undefined
+): Promise<HostBot> {
+  if (selector) {
+    return findBot(client, selector)
+  }
+  const { result } = await callBots<{ bots: BotRosterEntry[] }>(client, 'bots.roster', {
+    ...callerChat(),
+    withoutChats: true
+  })
+  const self = result.bots.find((entry) => entry.self)
+  if (!self) {
+    throw new RuntimeClientError(
+      'invalid_argument',
+      'Specify --bot, or run this from a Bot’s chat.'
+    )
+  }
+  return findBot(client, self.id)
+}
+
+/** The launch a `--model`/`--effort` change saves: another model starts its options afresh. */
+function nextBotLaunch(
+  current: Bot['launch'],
+  model: string | undefined,
+  effort: string | undefined
+): NonNullable<Bot['launch']> {
+  const keepsOptions = model === undefined || model === current?.model
+  const options: Record<string, string> = keepsOptions ? { ...current?.options } : {}
+  if (effort !== undefined) {
+    options.effort = effort
+  }
+  const selected = model ?? current?.model
+  return {
+    ...(selected ? { model: selected } : {}),
+    ...(Object.keys(options).length ? { options } : {})
+  }
+}
+
+const BOT_MODEL_NOTE = 'New conversations use this; the Home Chat keeps its current model.'
+
+function formatBotModel(bot: HostBot): string {
+  if (!bot.launch) {
+    return `${bot.name} (${bot.agent}) inherits the new-chat model from Settings > Agents.\n${BOT_MODEL_NOTE}`
+  }
+  const options = Object.entries(bot.launch.options ?? {}).map(([key, value]) => `${key}=${value}`)
+  return [
+    `${bot.name} (${bot.agent})`,
+    ...(bot.launch.model ? [`  model: ${bot.launch.model}`] : []),
+    ...(options.length ? [`  options: ${options.join(', ')}`] : []),
+    BOT_MODEL_NOTE
+  ].join('\n')
+}
+
 export const BOT_HANDLERS: Record<string, CommandHandler> = {
   'bot new-chat': async ({ flags, client, json }) => {
     const selector = getOptionalStringFlag(flags, 'bot')
@@ -146,6 +201,85 @@ export const BOT_HANDLERS: Record<string, CommandHandler> = {
       (value) =>
         `${value.focused ? 'Opened and focused' : 'Opened'} ${value.title ? JSON.stringify(value.title) : value.chatId} in ${value.bot}'s tabs.`
     )
+  },
+  'bot model': async ({ flags, client, json }) => {
+    const selector = getOptionalStringFlag(flags, 'bot')
+    const model = getOptionalStringFlag(flags, 'model')
+    const effort = getOptionalStringFlag(flags, 'effort')
+    const inherit = flags.has('inherit')
+    if (inherit && (model !== undefined || effort !== undefined)) {
+      throw new RuntimeClientError(
+        'invalid_argument',
+        '--inherit cannot be combined with --model or --effort'
+      )
+    }
+    const bot = await modelBot(client, selector)
+    if (!inherit && model === undefined && effort === undefined) {
+      const read = {
+        bot: bot.name,
+        agent: bot.agent,
+        launch: bot.launch ?? null,
+        inherits: !bot.launch
+      }
+      if (json) {
+        console.log(JSON.stringify(read, null, 2))
+        return
+      }
+      console.log(formatBotModel(bot))
+      return
+    }
+    const launch = inherit ? null : nextBotLaunch(bot.launch, model, effort)
+    const result = await callBots<{ bot: Bot }>(client, 'bots.update', {
+      botId: bot.id,
+      updates: { launch }
+    })
+    printResult(
+      result,
+      json,
+      (value) =>
+        `${inherit ? `${value.bot.name} now inherits the new-chat model from Settings > Agents.` : `Saved the model for ${value.bot.name}.`} ${BOT_MODEL_NOTE}`
+    )
+  },
+  'bot chats close': async ({ flags, client, json }) => {
+    const chatId = getOptionalStringFlag(flags, 'chat')
+    if (!chatId) {
+      throw new RuntimeClientError('invalid_argument', 'Missing <chat-id>')
+    }
+    const bot = getOptionalStringFlag(flags, 'bot')
+    const result = await callBots<{
+      bot: string
+      chatId: string
+      title: string | null
+      closed: true
+      closing?: true
+    }>(client, 'bots.chats.close', {
+      ...callerChat(),
+      ...(bot ? { bot } : {}),
+      chatId
+    })
+    printResult(result, json, (value) => {
+      const title = value.title ? JSON.stringify(value.title) : value.chatId
+      return value.closing
+        ? `Closing ${title} in ${value.bot} when its start ends. Its history stays.`
+        : `Closed ${title} in ${value.bot}. Its history stays.`
+    })
+  },
+  'bot chats delete': async ({ flags, client, json }) => {
+    const chatId = getOptionalStringFlag(flags, 'chat')
+    if (!chatId) {
+      throw new RuntimeClientError('invalid_argument', 'Missing <chat-id>')
+    }
+    const bot = getOptionalStringFlag(flags, 'bot')
+    const result = await callBots<{ bot: string; chatId: string; deleted: true }>(
+      client,
+      'bots.chats.delete',
+      {
+        ...callerChat(),
+        ...(bot ? { bot } : {}),
+        chatId
+      }
+    )
+    printResult(result, json, (value) => `Deleted ${value.chatId} from ${value.bot}.`)
   },
   'bot list': async ({ client, json }) => {
     const result = await client.call<{
